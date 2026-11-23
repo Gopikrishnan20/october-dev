@@ -3,12 +3,20 @@ import type { FastifyBaseLogger } from 'fastify';
 
 export type TaskHandler = (taskId: string) => Promise<void>;
 
+/** Handlers per job kind: agent task runs and sandboxed execution jobs (tests). */
+export interface JobHandlers {
+  task: TaskHandler;
+  exec: (jobId: string) => Promise<void>;
+}
+
 /** Durable job queue for agent task runs. */
 export interface TaskQueue {
   /** `key` distinguishes runs of the same task (attempt number, or a recovery marker). */
   enqueue(taskId: string, key: string): Promise<void>;
+  /** Queue a sandbox execution job (ExecutionJob id). */
+  enqueueExec(jobId: string): Promise<void>;
   /** Start consuming jobs in this process. */
-  startWorker(handler: TaskHandler, concurrency?: number): void;
+  startWorker(handlers: JobHandlers, concurrency?: number): void;
   close(): Promise<void>;
 }
 
@@ -45,12 +53,20 @@ export class BullTaskQueue implements TaskQueue {
     );
   }
 
-  startWorker(handler: TaskHandler, concurrency = 4) {
+  async enqueueExec(jobId: string) {
+    await this.queue.add('exec', { jobId }, { jobId: `exec-${jobId}`, attempts: 1, removeOnComplete: 1000, removeOnFail: 1000 });
+  }
+
+  startWorker(handlers: JobHandlers, concurrency = 4) {
     if (this.worker) return;
-    this.worker = new Worker(QUEUE_NAME, async (job) => handler(String(job.data.taskId)), {
+    this.worker = new Worker(
+      QUEUE_NAME,
+      async (job) => (job.name === 'exec' ? handlers.exec(String(job.data.jobId)) : handlers.task(String(job.data.taskId))),
+      {
       connection: connection(this.redisUrl),
       concurrency,
-    });
+      },
+    );
     this.worker.on('failed', (job, err) => this.log?.error({ err, jobId: job?.id }, 'agent task job failed'));
   }
 
@@ -62,7 +78,7 @@ export class BullTaskQueue implements TaskQueue {
 
 /** In-process queue for tests and Redis-less development. Not durable. */
 export class MemoryTaskQueue implements TaskQueue {
-  private handler: TaskHandler | null = null;
+  private handlers: JobHandlers | null = null;
   private readonly seen = new Set<string>();
   private readonly running = new Set<Promise<void>>();
 
@@ -70,17 +86,26 @@ export class MemoryTaskQueue implements TaskQueue {
     const id = `${taskId}-${key}`;
     if (this.seen.has(id)) return;
     this.seen.add(id);
-    const h = this.handler;
-    if (!h) return;
+    this.schedule(() => this.handlers?.task(taskId));
+  }
+
+  async enqueueExec(jobId: string) {
+    if (this.seen.has(`exec-${jobId}`)) return;
+    this.seen.add(`exec-${jobId}`);
+    this.schedule(() => this.handlers?.exec(jobId));
+  }
+
+  private schedule(fn: () => Promise<void> | undefined) {
+    if (!this.handlers) return;
     const p = new Promise<void>((resolve) => setImmediate(resolve))
-      .then(() => h(taskId))
+      .then(() => fn())
       .catch(() => undefined)
       .finally(() => this.running.delete(p));
     this.running.add(p);
   }
 
-  startWorker(handler: TaskHandler) {
-    this.handler = handler;
+  startWorker(handlers: JobHandlers) {
+    this.handlers = handlers;
   }
 
   /** Wait until every queued run (including runs they trigger) has finished. */

@@ -472,10 +472,16 @@ describe('durability', () => {
     let resolve!: () => void;
     const done = new Promise<void>((r) => (resolve = r));
     try {
-      q.startWorker(async (id) => {
-        seen.push(id);
-        resolve();
-      }, 1);
+      q.startWorker(
+        {
+          task: async (id) => {
+            seen.push(id);
+            resolve();
+          },
+          exec: async () => undefined,
+        },
+        1,
+      );
       const id = `test-${randomBytes(4).toString('hex')}`;
       await q.enqueue(id, '1');
       await q.enqueue(id, '1');

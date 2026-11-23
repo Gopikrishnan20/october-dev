@@ -52,6 +52,7 @@ export const CreateTaskInput = z.object({
   requiresApproval: z.boolean().default(false),
   tokenBudget: z.number().int().min(1000).max(5_000_000).nullable().default(null),
   parentId: z.string().min(1).nullable().default(null),
+  repositoryId: z.string().min(1).nullable().default(null),
 });
 export type CreateTaskInput = z.infer<typeof CreateTaskInput>;
 
@@ -62,6 +63,7 @@ export const UpdateTaskInput = z.object({
   dependsOn: z.array(z.string().min(1)).max(20).optional(),
   requiresApproval: z.boolean().optional(),
   tokenBudget: z.number().int().min(1000).max(5_000_000).nullable().optional(),
+  repositoryId: z.string().min(1).nullable().optional(),
 });
 
 export const ReviewTaskInput = z.object({
@@ -78,6 +80,7 @@ export interface TaskDto {
   dependsOn: string[];
   requiresApproval: boolean;
   parentId: string | null;
+  repositoryId: string | null;
   tokenBudget: number | null;
   tokensUsed: number;
   summary: string | null;

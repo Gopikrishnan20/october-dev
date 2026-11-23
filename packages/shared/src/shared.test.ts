@@ -122,3 +122,17 @@ describe('agent protocol', () => {
     expect(checkEnvelope(self, { parentDepth: null, taskMessageCount: 0, taskClosed: false })).toEqual({ ok: false, reason: 'SELF_ADDRESSED' });
   });
 });
+
+import { BranchNameSchema, RepoPathSchema } from './index';
+describe('code path safety', () => {
+  it('accepts normal repo paths and rejects traversal', () => {
+    expect(RepoPathSchema.safeParse('src/app/page.tsx').success).toBe(true);
+    for (const bad of ['../etc/passwd', '/etc/passwd', 'a/../../b', '.git/config', 'C:/x', 'a\\b', 'a//b', './a']) {
+      expect(RepoPathSchema.safeParse(bad).success, bad).toBe(false);
+    }
+  });
+  it('validates branch names', () => {
+    expect(BranchNameSchema.safeParse('october/auth-api-1a2b').success).toBe(true);
+    for (const bad of ['-x', 'a..b', 'a.lock', 'a/', 'a b', 'a@{1}']) expect(BranchNameSchema.safeParse(bad).success, bad).toBe(false);
+  });
+});

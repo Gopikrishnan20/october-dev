@@ -177,9 +177,60 @@ browser, a plan with 5 tasks ran end to end on the dev echo model, with the boar
 - Context retrieval is rule-based selection within size limits. Embeddings will only be added if
   they prove useful.
 
-### Next: Phase 4: Collaborative development
-GitHub App integration, repository explorer, Monaco, isolated git worktrees and sandbox containers,
-diffs, review and pull requests.
+### Phase 4: Collaborative development ✅
+
+**Implemented and verified**
+- **Repositories:**
+  - GitHub repos connect through a GitHub App: app authentication, installation tokens,
+    pull requests and merging through the API, and webhooks with verified signatures.
+  - In development (`ALLOW_LOCAL_GIT_REMOTES=1`), plain git remotes such as local paths also work.
+  - Git credentials are passed as a one-off HTTP header, so they never appear in URLs, git
+    config files or logs.
+- **Isolation:** every task run gets its own branch (`october/<task>-<id>`) and git worktree,
+  built from a bare mirror. Agents only ever write inside their own worktree. Paths are checked
+  so nothing can escape it: no `..`, no absolute paths, no `.git`, no symlinks, size limits.
+  Merges, reverts and conflict checks are computed with `git merge-tree`, so no shared working
+  copy is ever modified.
+- **Agent tools:** `list_files`, `read_file`, `write_file`, `delete_file` and `run_tests`.
+  Repository content and test output are given to the agent as untrusted data.
+- **Conflict detection:** edits from different tasks that overlap are flagged as
+  `CONFLICT_DETECTED` while the agents are working. A merge is blocked if it would conflict.
+- **Review flow:** when an agent finishes, its work is committed under the agent's own identity,
+  the branch is pushed, and the change goes to code review. Admins approve, which releases
+  dependent tasks. Developers can request changes, and the agent's retry continues on the same
+  branch with the feedback. Only admins merge, and a merge also requires no conflicts and
+  passing tests on the latest commit.
+- **Rollback:** reverting adds a revert commit on the target branch, or opens a revert pull
+  request on GitHub.
+- **Sandbox:** a throwaway Docker container with no network for tests (setup may use the
+  network), all capabilities dropped, `no-new-privileges`, a read-only root filesystem, and
+  limits of 1 CPU, 1 GB memory and 256 processes. It has a timeout, never receives host
+  environment variables, and works on a copy of the code rather than the mirror or worktree.
+  Only admins set the commands; agents can trigger them but never change them.
+- **UI:** a Code tab with repository connection and settings, a file explorer on any branch
+  with a Monaco viewer, and a change list. Each change has a review page with a Monaco diff,
+  approve / request changes / reject, sandbox test logs, pull request, merge and revert.
+
+**Tests:** 11 new API tests run against real git repositories and real Docker containers:
+browsing, path safety, isolated branches, review and retry, merge and revert, conflict
+detection, test-gated merges, and checks that the sandbox has no network and no host secrets.
+The GitHub App client is tested with a faked GitHub API (JWT signature, token caching, PR
+calls), and so are webhook signature checks and state updates. In the browser: connecting a
+local repository, an agent change going to review, a sandbox `npm test` run in `node:22-alpine`,
+approval, and a merge to `main` that I confirmed on the git remote.
+
+**Known limitations**
+- **GitHub hasn't been tested against the real API.** It needs a GitHub App and its credentials.
+  Only the local git remote path was exercised end to end.
+- The sandbox relies on Docker's isolation. For hostile code, run workers on separate hosts or
+  VMs, or use gVisor or Kata containers.
+- Agents rewrite whole files. There's no patch-based editing yet.
+- One repository per project is shown in the UI. The API supports several.
+- There's no in-browser editing for people yet. Monaco is read-only; changes come from agents.
+
+### Next: Phase 5: Production readiness
+Security hardening review, monitoring, browser end-to-end tests, performance, deployment
+configuration (Dockerfiles, compose/K8s), and operations documentation.
 
 ## Using the app
 

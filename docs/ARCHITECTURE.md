@@ -147,5 +147,5 @@ connection with heartbeats.
 | 1 | Monorepo, Postgres/Redis, auth, orgs, projects, RBAC, invitations, dashboard | done |
 | 2 | Provider adapters, encrypted credentials, streaming, usage | done |
 | 3 | Agent registry, protocol router, orchestrator, shared context, WS activity | done |
-| 4 | GitHub App, repo explorer, Monaco, sandboxes, diffs, PRs | planned |
+| 4 | GitHub App, repo explorer, Monaco, sandboxes, diffs, PRs | done |
 | 5 | Hardening, monitoring, E2E, deployment | planned |

@@ -39,6 +39,7 @@ export function toTaskDto(
     dependsOn: t.dependsOn.map((d) => d.dependsOnId),
     requiresApproval: t.requiresApproval,
     parentId: t.parentId,
+    repositoryId: t.repositoryId,
     tokenBudget: t.tokenBudget,
     tokensUsed: t.tokensUsed,
     summary: (t.result as { summary?: string } | null)?.summary ?? null,

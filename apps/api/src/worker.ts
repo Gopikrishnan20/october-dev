@@ -22,6 +22,7 @@ const engine = new CollabEngine({
   providers: env.OCTOBER_DEV_FAKE_PROVIDER === '1' ? withDevEchoProvider(createProvider) : createProvider,
   events,
   queue,
+  fetch: globalThis.fetch,
 });
 
 const concurrency = Number(process.env.WORKER_CONCURRENCY ?? 4);

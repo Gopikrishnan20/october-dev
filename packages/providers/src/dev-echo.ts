@@ -62,12 +62,17 @@ export class DevEchoProvider extends BaseProvider {
     } else if (tools.has('complete_task')) {
       const title = messages.find((m) => m.content.startsWith('# Your task: '))?.content.split('\n')[0]!.slice('# Your task: '.length) ?? 'task';
       const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task';
-      if (step === 1) {
+      if (step === 1 && tools.has('write_file')) {
+        // Repository task: make a small, reviewable change on the agent's branch.
+        text = `Writing notes for "${title}" in the repository.`;
+        calls = [{ id: `write_${step}`, name: 'write_file', input: { path: `october-notes/${slug}.md`, content: `# ${title}\n\nDev echo output. No real model was called.\n` } }];
+      } else if (step === 1) {
         text = `Working on "${title}".`;
         calls = [{ id: `pub_${step}`, name: 'publish_context', input: { kind: 'NOTE', key: `notes/${slug}`, title: `Notes: ${title}`, content: `Dev echo notes for "${title}". No real model was called.` } }];
       } else {
         text = 'Done.';
-        calls = [{ id: `done_${step}`, name: 'complete_task', input: { summary: `Dev echo completed "${title}" and published notes/${slug}.` } }];
+        const wrote = tools.has('write_file') ? `wrote october-notes/${slug}.md` : `published notes/${slug}`;
+        calls = [{ id: `done_${step}`, name: 'complete_task', input: { summary: `Dev echo completed "${title}" and ${wrote}.` } }];
       }
     } else if (tools.has('read_context')) {
       const q = lastUser.split('\n').slice(1).join(' ').trim() || lastUser;

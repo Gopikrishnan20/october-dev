@@ -10,9 +10,11 @@ export interface EngineDeps {
   providers: ProviderFactory;
   events: EventBus;
   queue: TaskQueue;
+  /** Injected for GitHub API calls (tests use a fake). */
+  fetch?: typeof fetch;
 }
 
-type Topic = 'tasks' | 'agents' | 'context' | 'messages' | 'usage';
+type Topic = 'tasks' | 'agents' | 'context' | 'messages' | 'usage' | 'code';
 
 export function notify(deps: EngineDeps, projectId: string, topics: Topic[], taskId?: string) {
   deps.events.publish(projectId, { type: 'changed', projectId, topics, ...(taskId ? { taskId } : {}) });

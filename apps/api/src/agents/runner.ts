@@ -8,7 +8,9 @@ import { logTaskEvent, notify, type EngineDeps } from './deps';
 import { buildTaskMessages } from './context';
 import { MessageRouter, SYSTEM_SENDER } from './router';
 import { Orchestrator, STALE_HEARTBEAT_MS } from './orchestrator';
-import { AGENT_WRITABLE_KINDS, RESPONDER_TOOLS, TASK_TOOLS, ToolInputs } from './tools';
+import { AGENT_WRITABLE_KINDS, CODE_TOOLS, RESPONDER_TOOLS, TASK_TOOLS, ToolInputs } from './tools';
+import type { CodeService } from '../code/service';
+import { GitError } from '../code/git';
 
 type AgentWithCred = Agent & { credential: AgentCredential | null };
 type Outcome = { kind: 'completed'; summary: string; note?: string } | { kind: 'failed'; reason: string } | { kind: 'stopped' };
@@ -27,6 +29,7 @@ export class AgentRunner {
     private readonly deps: EngineDeps,
     private readonly orchestrator: Orchestrator,
     private readonly router: MessageRouter,
+    private readonly code: CodeService,
   ) {}
 
   /** Queue handler. Idempotent: only the worker that claims the task runs it. */
@@ -65,23 +68,55 @@ export class AgentRunner {
       });
       if (!assigned.ok) throw new Error(`Could not assign task: ${assigned.reason}`);
       const messages = await buildTaskMessages(this.deps, task, agent, task.project);
-      outcome = await this.loop(task, task.project, agent, provider, messages);
+      let tools = TASK_TOOLS;
+      if (task.repositoryId) {
+        // Each run gets its own branch and git worktree; nothing is shared with other agents.
+        const ws = await this.code.prepareTask(task, agent);
+        tools = [...TASK_TOOLS, ...CODE_TOOLS];
+        messages.push({
+          role: 'user',
+          trusted: true,
+          content: [
+            `# Repository: ${ws.repo.owner ? `${ws.repo.owner}/` : ''}${ws.repo.name}`,
+            `You are working on your own branch "${ws.branch}" (created from ${ws.repo.defaultBranch}). Other agents work on separate branches.`,
+            'Use list_files / read_file to explore and write_file / delete_file to change code.',
+            ws.repo.testCommand
+              ? 'run_tests runs the project test suite in an isolated sandbox (no network, no secrets) and returns the output.'
+              : 'No test command is configured, so run_tests is unavailable.',
+            'When you call complete_task your changes are committed and sent to human code review. You cannot merge; a human decides.',
+          ].join('\n'),
+        });
+        // File names come from the repository, so the listing is untrusted.
+        messages.push({ role: 'user', trusted: false, content: `Top-level files:\n${await this.code.toolListFiles(task)}` });
+      }
+      outcome = await this.loop(task, task.project, agent, provider, messages, tools);
     } catch (e) {
       const reason =
         e instanceof ProviderError
           ? `Provider error (${e.kind}): ${e.message}`
           : e instanceof HttpError
             ? e.message
-            : 'Unexpected error while running the agent';
-      if (!(e instanceof ProviderError) && !(e instanceof HttpError)) console.error(e);
+            : e instanceof GitError
+              ? `Repository error: ${e.message}`
+              : 'Unexpected error while running the agent';
+      if (!(e instanceof ProviderError) && !(e instanceof HttpError) && !(e instanceof GitError)) console.error(e);
       outcome = { kind: 'failed', reason };
     }
     await this.finish(task, agent, outcome);
   }
 
-  private async finish(task: Task, agent: Agent | null, outcome: Outcome) {
+  private async finish(task: Task, agent: Agent | null, result: Outcome) {
     const { prisma } = this.deps;
     const now = new Date();
+    let outcome = result;
+    let codeChangeId: string | null = null;
+    if (outcome.kind === 'completed' && task.repositoryId && agent) {
+      try {
+        codeChangeId = (await this.code.finalizeTask(task, agent, outcome.summary))?.id ?? null;
+      } catch (e) {
+        outcome = { kind: 'failed', reason: `Could not commit the agent's changes: ${e instanceof Error ? e.message : 'unknown error'}` };
+      }
+    }
     if (outcome.kind === 'completed') {
       if (outcome.note) await logTaskEvent(this.deps, task, 'note', outcome.note, {}, agent?.id ?? null);
       const published = await prisma.projectContext.findMany({ where: { updatedByTaskId: task.id }, select: { id: true } });
@@ -92,16 +127,23 @@ export class AgentRunner {
           senderAgentId: agent.id,
           receiverAgentId: null,
           type: 'TASK_COMPLETED',
-          payload: { summary: outcome.summary.slice(0, 8000), artifacts: published.map((p) => ({ kind: 'context_entry', id: p.id })) },
+          payload: {
+            summary: outcome.summary.slice(0, 8000),
+            artifacts: [
+              ...published.map((p) => ({ kind: 'context_entry' as const, id: p.id })),
+              ...(codeChangeId ? [{ kind: 'code_change' as const, id: codeChangeId }] : []),
+            ],
+          },
         });
       }
-      const target = task.requiresApproval ? 'WAITING_APPROVAL' : 'COMPLETED';
+      // Code changes always go to human review before dependents can build on them.
+      const target = task.requiresApproval || codeChangeId ? 'WAITING_APPROVAL' : 'COMPLETED';
       await this.orchestrator.transition(
         task,
         ['RUNNING'],
         target,
         { result: { summary: outcome.summary }, ...(target === 'COMPLETED' ? { finishedAt: now } : {}), heartbeatAt: null },
-        target === 'WAITING_APPROVAL' ? 'waiting for a human to approve the result' : undefined,
+        target === 'WAITING_APPROVAL' ? (codeChangeId ? 'waiting for code review' : 'waiting for a human to approve the result') : undefined,
       );
       if (target === 'COMPLETED') await this.orchestrator.promoteReady(task.projectId);
     } else if (outcome.kind === 'failed') {
@@ -156,7 +198,7 @@ export class AgentRunner {
     return res;
   }
 
-  private async loop(task: Task, project: Project, agent: AgentWithCred, provider: AgentProvider, messages: AgentMessage[]): Promise<Outcome> {
+  private async loop(task: Task, project: Project, agent: AgentWithCred, provider: AgentProvider, messages: AgentMessage[], tools: ToolDefinition[]): Promise<Outcome> {
     const { prisma } = this.deps;
     let nudged = false;
     for (let step = 1; step <= agent.maxSteps; step++) {
@@ -164,7 +206,7 @@ export class AgentRunner {
       if (cur.state !== 'RUNNING') return { kind: 'stopped' };
       await prisma.task.update({ where: { id: task.id }, data: { heartbeatAt: new Date() } });
 
-      const res = await this.callModel(task, agent, provider, messages, TASK_TOOLS);
+      const res = await this.callModel(task, agent, provider, messages, tools);
       const t = await prisma.task.update({
         where: { id: task.id },
         data: { tokensUsed: { increment: res.usage.inputTokens + res.usage.outputTokens } },
@@ -225,10 +267,38 @@ export class AgentRunner {
         return this.messageAgent(task, project, agent, ToolInputs.message_agent.parse(input));
       case 'complete_task':
         return { output: 'Task marked complete.', trusted: true, terminal: { kind: 'completed', summary: String(input.summary) } };
+      case 'list_files':
+      case 'read_file':
+      case 'write_file':
+      case 'delete_file':
+      case 'run_tests':
+        return this.codeTool(task, agent, req.name, input);
       case 'fail_task':
         return { output: 'Task marked failed.', trusted: true, terminal: { kind: 'failed', reason: String(input.reason) } };
       default:
         return { output: `Unknown tool "${req.name}"`, trusted: true };
+    }
+  }
+
+  private async codeTool(task: Task, agent: Agent, name: string, input: Record<string, unknown>): Promise<ToolOutcome> {
+    if (!task.repositoryId) return { output: 'This task is not linked to a repository.', trusted: true };
+    try {
+      switch (name) {
+        case 'list_files':
+          // File names and contents come from the repository → untrusted.
+          return { output: await this.code.toolListFiles(task, input.path as string | undefined), trusted: false };
+        case 'read_file':
+          return { output: await this.code.toolReadFile(task, String(input.path)), trusted: false };
+        case 'write_file':
+          return { output: await this.code.toolWriteFile(task, agent, String(input.path), String(input.content)), trusted: true };
+        case 'delete_file':
+          return { output: await this.code.toolWriteFile(task, agent, String(input.path), null), trusted: true };
+        default:
+          // Test output is produced by agent-written code → untrusted.
+          return { output: await this.code.toolRunTests(task, agent), trusted: false };
+      }
+    } catch (e) {
+      return { output: `${name} failed: ${e instanceof Error ? e.message : 'unknown error'}`, trusted: true };
     }
   }
 

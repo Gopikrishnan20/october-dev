@@ -6,3 +6,4 @@ export * from './agents';
 export * from './pricing';
 export * from './ai-schemas';
 export * from './collab-schemas';
+export * from './code-schemas';

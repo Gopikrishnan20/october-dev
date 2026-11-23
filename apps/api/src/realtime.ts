@@ -14,7 +14,7 @@ export type ServerEvent =
   | { type: 'project.updated'; projectId: string }
   | { type: 'members.changed'; projectId: string }
   /** Collaboration engine changes; clients refetch the named topics. */
-  | { type: 'changed'; projectId: string; topics: Array<'tasks' | 'agents' | 'context' | 'messages' | 'usage'>; taskId?: string }
+  | { type: 'changed'; projectId: string; topics: Array<'tasks' | 'agents' | 'context' | 'messages' | 'usage' | 'code'>; taskId?: string }
   | { type: 'error'; message: string }
   | { type: 'subscribed'; projectId: string };
 

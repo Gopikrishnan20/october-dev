@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ListTodo, Play, Plus, Sparkles, Square, X } from 'lucide-react';
-import { can, type AgentDto, type TaskDto, type TaskState } from '@october/shared';
+import { can, type AgentDto, type RepositoryDto, type TaskDto, type TaskState } from '@october/shared';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Alert, Button, Card, EmptyState, Input, Select, Skeleton, Textarea } from '@/components/ui';
@@ -30,6 +30,7 @@ function useTaskActions(projectId: string) {
 
 function NewTask({ projectId, agents, tasks, onDone }: { projectId: string; agents: AgentDto[]; tasks: TaskDto[]; onDone: () => void }) {
   const qc = useQueryClient();
+  const repos = useQuery({ queryKey: ['project', projectId, 'code', 'repos'], queryFn: () => api<{ repositories: RepositoryDto[] }>(`/projects/${projectId}/repositories`) });
   const [deps, setDeps] = useState<string[]>([]);
   const create = useMutation({
     mutationFn: (body: Record<string, unknown>) => api(`/projects/${projectId}/tasks`, { method: 'POST', body }),
@@ -49,6 +50,7 @@ function NewTask({ projectId, agents, tasks, onDone }: { projectId: string; agen
       dependsOn: deps,
       requiresApproval: f.get('approval') === 'on',
       tokenBudget: budget ? Number(budget) : null,
+      repositoryId: f.get('repo') || null,
     });
   }
   const fieldErrors = create.error instanceof ApiError ? create.error.fieldErrors : {};
@@ -78,6 +80,16 @@ function NewTask({ projectId, agents, tasks, onDone }: { projectId: string; agen
           </Select>
           <Input label="Token budget (optional)" name="tokenBudget" type="number" min={1000} step={1000} placeholder="No limit" />
         </div>
+        {!!repos.data?.repositories.length && (
+          <Select label="Repository" name="repo" defaultValue={repos.data.repositories[0]!.id}>
+            <option value="">None: text output only</option>
+            {repos.data.repositories.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.fullName}: agent works on its own branch, changes go to code review
+              </option>
+            ))}
+          </Select>
+        )}
         {candidates.length > 0 && (
           <fieldset>
             <legend className="mb-1.5 text-sm font-medium">Depends on</legend>

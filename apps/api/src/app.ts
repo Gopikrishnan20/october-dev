@@ -16,6 +16,7 @@ import { wsRoutes } from './routes/ws';
 import { credentialRoutes } from './routes/credentials';
 import { aiRoutes } from './routes/ai';
 import { collabRoutes } from './routes/collab';
+import { codeRoutes } from './routes/code';
 import { CollabEngine } from './agents/engine';
 import type { Deps } from './types';
 import './types';
@@ -52,7 +53,7 @@ export async function buildApp(opts: BuildOptions): Promise<FastifyInstance> {
 
   app.decorate('deps', opts.deps);
   const { prisma, env, providers, events, queue } = opts.deps;
-  app.decorate('engine', new CollabEngine({ prisma, env, providers, events, queue }));
+  app.decorate('engine', new CollabEngine({ prisma, env, providers, events, queue, fetch: opts.deps.fetch }));
   app.addHook('onClose', async () => app.engine.stop());
 
   await app.register(helmet, { contentSecurityPolicy: false });
@@ -93,6 +94,7 @@ export async function buildApp(opts: BuildOptions): Promise<FastifyInstance> {
   await app.register(credentialRoutes);
   await app.register(aiRoutes);
   await app.register(collabRoutes);
+  await app.register(codeRoutes);
 
   return app;
 }

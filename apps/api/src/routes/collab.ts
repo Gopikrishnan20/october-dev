@@ -121,6 +121,11 @@ export async function collabRoutes(app: FastifyInstance) {
     if (!n) throw badRequest('That agent is not part of this project');
   }
 
+  async function assertRepoInProject(projectId: string, repoId: string | null | undefined) {
+    if (!repoId) return;
+    if (!(await prisma.repository.count({ where: { id: repoId, projectId } }))) throw badRequest('That repository is not connected to this project');
+  }
+
   app.get('/projects/:projectId/tasks', async (req) => {
     const { user } = requireUser(req);
     const { projectId } = parse(P, req.params);
@@ -135,6 +140,7 @@ export async function collabRoutes(app: FastifyInstance) {
     await requireProjectPermission(prisma, user.id, projectId, 'task.create');
     const input = parse(CreateTaskInput, req.body);
     await assertAgentInProject(projectId, input.assigneeAgentId);
+    await assertRepoInProject(projectId, input.repositoryId);
     await engine.orchestrator.assertValidDependencies(projectId, null, input.dependsOn);
     if (input.parentId && !(await prisma.task.count({ where: { id: input.parentId, projectId } }))) throw badRequest('Unknown parent task');
     const task = await prisma.task.create({
@@ -146,6 +152,7 @@ export async function collabRoutes(app: FastifyInstance) {
         requiresApproval: input.requiresApproval,
         tokenBudget: input.tokenBudget,
         parentId: input.parentId,
+        repositoryId: input.repositoryId,
         createdById: user.id,
         dependsOn: { create: [...new Set(input.dependsOn)].map((dependsOnId) => ({ dependsOnId })) },
       },
@@ -184,6 +191,7 @@ export async function collabRoutes(app: FastifyInstance) {
     if (!task) throw notFound('Task');
     if (['ASSIGNED', 'RUNNING'].includes(task.state)) throw conflict('Cancel the task before editing it');
     if (input.assigneeAgentId !== undefined) await assertAgentInProject(projectId, input.assigneeAgentId);
+    if (input.repositoryId !== undefined) await assertRepoInProject(projectId, input.repositoryId);
     if (input.dependsOn) await engine.orchestrator.assertValidDependencies(projectId, taskId, input.dependsOn);
     const updated = await prisma.$transaction(async (tx) => {
       if (input.dependsOn) {

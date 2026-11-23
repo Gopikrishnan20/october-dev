@@ -3,6 +3,7 @@ import { MessageRouter } from './router';
 import { Orchestrator, STALE_HEARTBEAT_MS } from './orchestrator';
 import { AgentRunner } from './runner';
 import { Planner } from './planner';
+import { CodeService } from '../code/service';
 
 /** The agent collaboration engine: router, orchestrator, runner and planner sharing one set of deps. */
 export class CollabEngine {
@@ -10,11 +11,14 @@ export class CollabEngine {
   readonly orchestrator: Orchestrator;
   readonly runner: AgentRunner;
   readonly planner: Planner;
+  readonly code: CodeService;
 
   constructor(readonly deps: EngineDeps) {
     this.router = new MessageRouter(deps);
     this.orchestrator = new Orchestrator(deps);
-    this.runner = new AgentRunner(deps, this.orchestrator, this.router);
+    this.code = new CodeService(deps);
+    this.code.router = this.router;
+    this.runner = new AgentRunner(deps, this.orchestrator, this.router, this.code);
     this.planner = new Planner(deps, this.runner);
   }
 
@@ -22,7 +26,7 @@ export class CollabEngine {
 
   /** Consume agent-task jobs in this process, and periodically recover tasks orphaned by a crashed worker. */
   startWorker(concurrency = 4) {
-    this.deps.queue.startWorker((taskId) => this.runner.run(taskId), concurrency);
+    this.deps.queue.startWorker({ task: (taskId) => this.runner.run(taskId), exec: (jobId) => this.code.executeJob(jobId) }, concurrency);
     this.sweeper ??= setInterval(() => void this.recoverStale().catch(() => undefined), 60_000);
     this.sweeper.unref?.();
   }

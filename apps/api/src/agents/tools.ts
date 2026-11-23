@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ToolDefinition } from '@october/shared';
-import { ContextKeySchema, ProposedPlanSchema } from '@october/shared';
+import { ContextKeySchema, ProposedPlanSchema, RepoPathSchema } from '@october/shared';
 
 /** Context kinds agents may write. DESCRIPTION is reserved for humans. */
 export const AGENT_WRITABLE_KINDS = ['API_CONTRACT', 'DECISION', 'NOTE', 'PROGRESS', 'TEST_RESULT'] as const;
@@ -23,6 +23,11 @@ export const ToolInputs = {
   complete_task: z.object({ summary: z.string().min(1).max(8000) }),
   fail_task: z.object({ reason: z.string().min(1).max(2000) }),
   propose_plan: ProposedPlanSchema,
+  list_files: z.object({ path: RepoPathSchema.optional() }),
+  read_file: z.object({ path: RepoPathSchema }),
+  write_file: z.object({ path: RepoPathSchema, content: z.string().max(512 * 1024) }),
+  delete_file: z.object({ path: RepoPathSchema }),
+  run_tests: z.object({}).passthrough(),
 } as const;
 
 export type ToolName = keyof typeof ToolInputs;
@@ -68,6 +73,22 @@ export const TASK_TOOLS: ToolDefinition[] = [
     properties: { reason: { type: 'string' } },
     required: ['reason'],
   }),
+];
+
+/** Extra tools when the task is linked to a repository (all confined to the task's own worktree). */
+export const CODE_TOOLS: ToolDefinition[] = [
+  def('list_files', 'List files and directories in your branch. Omit path for the repository root.', {
+    type: 'object',
+    properties: { path: { type: 'string', description: 'Directory, e.g. "src/routes"' } },
+  }),
+  def('read_file', 'Read a file from your branch.', { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] }),
+  def('write_file', 'Create or overwrite a file in your branch with its full new content.', {
+    type: 'object',
+    properties: { path: { type: 'string' }, content: { type: 'string' } },
+    required: ['path', 'content'],
+  }),
+  def('delete_file', 'Delete a file from your branch.', { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] }),
+  def('run_tests', "Run the repository's configured test command in an isolated sandbox and get the result.", { type: 'object', properties: {} }),
 ];
 
 /** Tools for an agent answering another agent's message (no further messaging, so replies can't chain). */

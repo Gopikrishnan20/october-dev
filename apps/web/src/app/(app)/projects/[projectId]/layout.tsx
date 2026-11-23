@@ -48,6 +48,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   const tabs = [
     { href: base, label: 'Overview' },
     { href: `${base}/tasks`, label: 'Tasks' },
+    { href: `${base}/code`, label: 'Code' },
     { href: `${base}/agents`, label: 'Agents' },
     { href: `${base}/context`, label: 'Context' },
     { href: `${base}/console`, label: 'Agent console' },

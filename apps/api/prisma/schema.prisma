@@ -261,16 +261,28 @@ model Invitation {
 model Repository {
   id             String   @id @default(cuid())
   projectId      String
+  /// "github" (GitHub App) or "git" (plain remote; local/dev only, see ALLOW_LOCAL_GIT_REMOTES)
   provider       String   @default("github")
   owner          String
   name           String
   defaultBranch  String   @default("main")
   installationId String?
+  /// Only for provider "git": the remote to clone/push (never contains credentials).
+  cloneUrl       String?
+  /// Branches agents may never push to or merge into directly.
+  protectedBranches String[] @default(["main"])
+  /// Sandbox settings, configured by admins (agents can only trigger these, never edit them).
+  sandboxImage   String   @default("node:22-alpine")
+  setupCommand   String   @default("")
+  testCommand    String   @default("")
+  headSha        String?
+  lastSyncedAt   DateTime?
   createdAt      DateTime @default(now())
 
   project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
   codeChanges  CodeChange[]
   pullRequests PullRequest[]
+  tasks        Task[]
 
   @@unique([projectId, owner, name])
 }
@@ -284,10 +296,17 @@ model CodeChange {
   branch       String
   baseSha      String?
   headSha      String?
+  title        String           @default("")
+  summary      String           @default("")
   diff         String           @default("")
   filesChanged String[]
   status       CodeChangeStatus @default(DRAFT)
   reviewedById String?
+  reviewNote   String?
+  /// Files that would conflict with the target branch (from a dry-run merge).
+  conflictPaths String[]
+  mergeCommitSha  String?
+  revertCommitSha String?
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 
@@ -297,6 +316,7 @@ model CodeChange {
   agent        Agent?         @relation(fields: [agentId], references: [id], onDelete: SetNull)
   reviewedBy   User?          @relation("Reviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   pullRequests PullRequest[]
+  jobs         ExecutionJob[]
 
   @@index([projectId, status])
   @@index([taskId])
@@ -422,11 +442,14 @@ model Task {
   /// Liveness of the worker holding this task; stale RUNNING tasks can be reclaimed.
   heartbeatAt     DateTime?
   approvedById    String?
+  /// Repository the agent works in (isolated branch + worktree per run).
+  repositoryId    String?
   /// Feedback from a reviewer who rejected the result.
   reviewNote      String?
 
   project       Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   events        TaskEvent[]
+  repository    Repository?      @relation(fields: [repositoryId], references: [id], onDelete: SetNull)
   parent        Task?            @relation("Subtasks", fields: [parentId], references: [id], onDelete: Cascade)
   children      Task[]           @relation("Subtasks")
   assigneeAgent Agent?           @relation("TaskAssigneeAgent", fields: [assigneeAgentId], references: [id], onDelete: SetNull)
@@ -588,6 +611,9 @@ model ExecutionJob {
   taskId     String?
   agentId    String?
   kind       String // test | build | command
+  codeChangeId String?
+  /// Who/what started it: a user id or an agent id.
+  triggeredBy  String?
   status     JobStatus @default(QUEUED)
   image      String
   command    String[]
@@ -600,6 +626,7 @@ model ExecutionJob {
   project Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
   task    Task?          @relation(fields: [taskId], references: [id], onDelete: SetNull)
   agent   Agent?         @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  codeChange CodeChange? @relation(fields: [codeChangeId], references: [id], onDelete: SetNull)
   logs    ExecutionLog[]
 
   @@index([projectId, createdAt])
