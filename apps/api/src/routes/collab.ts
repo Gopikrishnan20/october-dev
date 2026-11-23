@@ -130,7 +130,9 @@ export async function collabRoutes(app: FastifyInstance) {
     const { user } = requireUser(req);
     const { projectId } = parse(P, req.params);
     await requireProjectPermission(prisma, user.id, projectId, 'project.read');
-    const tasks = await prisma.task.findMany({ where: { projectId }, include: taskInclude, orderBy: [{ createdAt: 'asc' }] });
+    // Bounded: the board is for active work; very old tasks are pruned from the view.
+    const tasks = await prisma.task.findMany({ where: { projectId }, include: taskInclude, orderBy: [{ createdAt: 'desc' }], take: 500 });
+    tasks.reverse();
     return { tasks: tasks.map(toTaskDto) };
   });
 

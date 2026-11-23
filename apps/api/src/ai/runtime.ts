@@ -11,6 +11,7 @@ import {
 import type { ProviderFactory } from '@october/providers';
 import type { Env } from '../env';
 import { HttpError } from '../lib/errors';
+import { modelCalls, modelTokens } from '../lib/metrics';
 import { loadOwnCredential, openApiKey } from './credentials';
 
 export const MAX_CONCURRENT_RUNS_PER_USER = 3;
@@ -38,6 +39,9 @@ export async function recordUsage(
   },
 ): Promise<number | null> {
   const cost = estimateCostMicros(r.provider, r.model, r.usage);
+  modelTokens.inc({ provider: r.provider, direction: 'input' }, r.usage.inputTokens);
+  modelTokens.inc({ provider: r.provider, direction: 'output' }, r.usage.outputTokens);
+  modelCalls.inc({ provider: r.provider, reported: String(r.usage.reported) });
   await prisma.usageRecord.create({
     data: {
       userId: r.userId,

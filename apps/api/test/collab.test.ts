@@ -467,7 +467,8 @@ describe('durability', () => {
   });
 
   it('BullMQ queue delivers jobs through Redis and de-duplicates by job id', async () => {
-    const q = new BullTaskQueue(process.env.REDIS_URL ?? 'redis://localhost:6379');
+    // Own queue namespace so a running dev server's worker can't take the job.
+    const q = new BullTaskQueue(process.env.REDIS_URL ?? 'redis://localhost:6379', undefined, `test-${randomBytes(4).toString('hex')}`);
     const seen: string[] = [];
     let resolve!: () => void;
     const done = new Promise<void>((r) => (resolve = r));

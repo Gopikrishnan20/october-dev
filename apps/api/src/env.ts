@@ -31,6 +31,22 @@ const EnvSchema = z.object({
   GITHUB_WEBHOOK_SECRET: z.string().optional(),
   SANDBOX_ENABLED: z.enum(['0', '1']).default('1'),
   SANDBOX_TIMEOUT_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(600_000),
+  /**
+   * Which proxies may set X-Forwarded-For. "false" (default) uses the socket address, so clients
+   * can't spoof their IP to dodge rate limits. Behind a load balancer set a hop count ("1") or the
+   * proxy addresses ("10.0.0.0/8,127.0.0.1").
+   */
+  TRUST_PROXY: z.string().default('false'),
+  /** Per-IP limit per minute on sign-in, sign-up, resets and verification. */
+  AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100_000).default(10),
+  /** Bearer token for GET /metrics. Unset = metrics endpoint disabled. */
+  METRICS_TOKEN: z.string().min(16).optional(),
+  /** Version number of CREDENTIAL_ENCRYPTION_KEY; bump when rotating. */
+  CREDENTIAL_KEY_VERSION: z.coerce.number().int().min(1).default(1),
+  /** Older keys still needed to decrypt during rotation: "1:<base64>,2:<base64>". */
+  CREDENTIAL_PREVIOUS_KEYS: z.string().optional(),
+  /** Namespace for the job queue and event channel, so environments can share one Redis safely. */
+  REDIS_PREFIX: z.string().regex(/^[a-z0-9-]+$/).default('october'),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
@@ -52,6 +68,12 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const key = parsed.data.CREDENTIAL_ENCRYPTION_KEY;
   if (parsed.data.NODE_ENV === 'production' && !key) {
     throw new Error('CREDENTIAL_ENCRYPTION_KEY is required in production');
+  }
+  for (const part of (parsed.data.CREDENTIAL_PREVIOUS_KEYS ?? '').split(',').filter(Boolean)) {
+    const [v, k] = part.split(':');
+    if (!v || !/^\d+$/.test(v) || !k || Buffer.from(k, 'base64').length !== 32) {
+      throw new Error('CREDENTIAL_PREVIOUS_KEYS must look like "1:<32-byte base64>,2:<32-byte base64>"');
+    }
   }
   if (key && Buffer.from(key, 'base64').length !== 32) {
     throw new Error('CREDENTIAL_ENCRYPTION_KEY must be 32 random bytes, base64-encoded');

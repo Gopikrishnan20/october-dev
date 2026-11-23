@@ -4,6 +4,7 @@ import { Orchestrator, STALE_HEARTBEAT_MS } from './orchestrator';
 import { AgentRunner } from './runner';
 import { Planner } from './planner';
 import { CodeService } from '../code/service';
+import { runMaintenance } from '../maintenance';
 
 /** The agent collaboration engine: router, orchestrator, runner and planner sharing one set of deps. */
 export class CollabEngine {
@@ -23,12 +24,19 @@ export class CollabEngine {
   }
 
   private sweeper: ReturnType<typeof setInterval> | null = null;
+  private janitor: ReturnType<typeof setInterval> | null = null;
 
   /** Consume agent-task jobs in this process, and periodically recover tasks orphaned by a crashed worker. */
   startWorker(concurrency = 4) {
     this.deps.queue.startWorker({ task: (taskId) => this.runner.run(taskId), exec: (jobId) => this.code.executeJob(jobId) }, concurrency);
     this.sweeper ??= setInterval(() => void this.recoverStale().catch(() => undefined), 60_000);
     this.sweeper.unref?.();
+    this.janitor ??= setInterval(() => void this.maintenance().catch(() => undefined), 10 * 60_000);
+    this.janitor.unref?.();
+  }
+
+  maintenance() {
+    return runMaintenance(this.deps, this.code);
   }
 
   /** Re-enqueue RUNNING tasks whose heartbeat stopped; the runner's atomic claim prevents double execution. */
@@ -41,6 +49,8 @@ export class CollabEngine {
 
   stop() {
     if (this.sweeper) clearInterval(this.sweeper);
+    if (this.janitor) clearInterval(this.janitor);
     this.sweeper = null;
+    this.janitor = null;
   }
 }

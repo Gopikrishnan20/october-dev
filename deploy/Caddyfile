@@ -1,0 +1,17 @@
+# Automatic HTTPS for $DOMAIN. WebSockets and GitHub webhooks go straight to the API;
+# everything else (pages and /api/*) goes to the web server, which proxies /api to the API.
+{$DOMAIN} {
+	encode zstd gzip
+
+	@direct path /ws /webhooks/*
+	handle @direct {
+		reverse_proxy api:4000
+	}
+	# Health/metrics are internal only.
+	@internal path /api/metrics /api/ready /api/health
+	respond @internal 404
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

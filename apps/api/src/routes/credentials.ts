@@ -55,6 +55,7 @@ export async function credentialRoutes(app: FastifyInstance) {
         ciphertext: new Uint8Array(sealed.ciphertext),
         iv: new Uint8Array(sealed.iv),
         authTag: new Uint8Array(sealed.authTag),
+        keyVersion: sealed.keyVersion,
         hint: maskSecret(input.apiKey),
         lastValidatedAt: validatedAt,
       },

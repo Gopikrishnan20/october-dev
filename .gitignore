@@ -12,3 +12,8 @@ coverage/
 next-env.d.ts
 *.tsbuildinfo
 .data/
+.next-e2e/
+e2e/.tmp/
+test-results/
+playwright-report/
+deploy/.env.prod

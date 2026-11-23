@@ -9,6 +9,9 @@ what gets merged.
 
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Agent protocol: [docs/AGENT_PROTOCOL.md](docs/AGENT_PROTOCOL.md)
+- Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+- Security model: [docs/SECURITY.md](docs/SECURITY.md)
+- Operations runbook: [docs/OPERATIONS.md](docs/OPERATIONS.md)
 
 ## Repository layout
 
@@ -46,9 +49,14 @@ Callback URL to register with the provider: `http://localhost:3000/api/auth/oaut
 ## Tests
 
 ```bash
-pnpm test        # shared unit tests + API integration tests
-pnpm typecheck   # strict TypeScript across all packages
+pnpm test                          # unit + API integration tests (real Postgres, Redis, git, Docker)
+pnpm typecheck                     # strict TypeScript across all packages
+pnpm --filter @october/e2e test    # browser end-to-end tests (Playwright, uses installed Chrome)
 ```
+
+The end-to-end suite starts its own API (port 4100) and production web build (port 3100)
+against a **new database per run** (`october_e2e_<timestamp>`), so it never touches your dev
+data. Old run databases are only removed when you run `pnpm --filter @october/e2e clean-dbs`.
 
 API integration tests run against a real PostgreSQL database named `october_test`,
 created and migrated automatically (Docker must be running). Only third-party HTTP is
@@ -228,9 +236,51 @@ approval, and a merge to `main` that I confirmed on the git remote.
 - One repository per project is shown in the UI. The API supports several.
 - There's no in-browser editing for people yet. Monaco is read-only; changes come from agents.
 
-### Next: Phase 5: Production readiness
-Security hardening review, monitoring, browser end-to-end tests, performance, deployment
-configuration (Dockerfiles, compose/K8s), and operations documentation.
+### Phase 5: Production readiness ✅
+
+**Implemented and verified**
+- **Hardening:**
+  - `TRUST_PROXY` now defaults to off. Before this, any client could fake `X-Forwarded-For`
+    to get around the sign-in rate limits.
+  - The session cookie uses the `__Host-` prefix in production.
+  - Browser security headers: CSP, frame denial, `nosniff`, referrer and permissions
+    policies, HSTS.
+  - Stored API keys can be re-encrypted under a new key (`CREDENTIAL_KEY_VERSION`,
+    `CREDENTIAL_PREVIOUS_KEYS`, plus a rotation script).
+  - The server refuses to start in production with dev-only switches enabled.
+  - `REDIS_PREFIX` keeps the job queue and realtime channel of different environments apart
+    when they share one Redis.
+- **Monitoring:** `/health` (liveness), `/ready` (Postgres and Redis), and `/metrics` for
+  Prometheus behind a bearer token. Metrics cover request latency per route, agent run
+  outcomes, model tokens, sandbox jobs and unhandled errors. Every response carries
+  `x-request-id`, and unhandled promise rejections are captured and counted.
+- **Maintenance:** a periodic sweeper clears expired sessions and tokens, marks lapsed
+  invitations as expired, and removes finished worktrees and stale sandbox copies. Task-board
+  queries are capped.
+- **Browser end-to-end tests:** 6 Playwright specs run against a production build:
+  - sign-up, sign-out and sign-in
+  - security headers
+  - two users in separate browser sessions seeing presence and edits live, with role-based UI
+  - console streaming with usage attribution
+  - dependent tasks running in order on the live board
+  - an agent code change reviewed, approved and merged, confirmed on the git remote
+- **Deployment:**
+  - Dockerfiles for the API/worker/migration image and for the web image.
+  - `docker-compose.prod.yml`, with Caddy handling TLS.
+  - A backup script and a CI workflow (typecheck, tests, end-to-end tests, image builds).
+  - Docs: deployment, security model, operations runbook.
+
+**Known limitations**
+- **Real providers and GitHub:** Anthropic, OpenAI, Gemini and the GitHub App haven't been
+  tested against their live APIs yet. That needs real credentials.
+- **Concurrency limit:** the per-user limit on concurrent model runs is enforced in each
+  process, not cluster-wide.
+- **Sandbox:** its isolation is Docker's. For hostile code, see the hardening options in
+  docs/SECURITY.md.
+- **Repository UI:** it shows one repository per project, and people can't edit code in the
+  browser. Agents produce whole-file edits.
+- **Production deployment:** the compose deployment hasn't been run on a real host with
+  TLS.
 
 ## Using the app
 

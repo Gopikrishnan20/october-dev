@@ -11,6 +11,7 @@ import { git, GitError } from './git';
 import { GitHubApp } from './github';
 import { runInSandbox, dockerAvailable } from './sandbox';
 import { Workspaces, type Author } from './workspaces';
+import { sandboxJobs } from '../lib/metrics';
 
 const ACTIVE_CHANGE: CodeChange['status'][] = ['DRAFT', 'IN_REVIEW', 'CHANGES_REQUESTED', 'APPROVED'];
 const MAX_FILES_PER_TASK = 200;
@@ -273,6 +274,7 @@ export class CodeService {
     const finish = async (status: 'SUCCEEDED' | 'FAILED' | 'TIMED_OUT', exitCode: number | null) => {
       await flush();
       await prisma.executionJob.update({ where: { id: job.id }, data: { status, exitCode, finishedAt: new Date() } });
+      sandboxJobs.inc({ status });
       if (job.taskId) {
         const t = await prisma.task.findUnique({ where: { id: job.taskId } });
         if (t) await logTaskEvent(this.deps, t, 'note', `Sandbox tests ${status.toLowerCase().replace('_', ' ')} (exit ${exitCode ?? 'n/a'})`, { jobId: job.id }, job.agentId);

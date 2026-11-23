@@ -11,6 +11,7 @@ import { Orchestrator, STALE_HEARTBEAT_MS } from './orchestrator';
 import { AGENT_WRITABLE_KINDS, CODE_TOOLS, RESPONDER_TOOLS, TASK_TOOLS, ToolInputs } from './tools';
 import type { CodeService } from '../code/service';
 import { GitError } from '../code/git';
+import { agentTasks, serverErrors } from '../lib/metrics';
 
 type AgentWithCred = Agent & { credential: AgentCredential | null };
 type Outcome = { kind: 'completed'; summary: string; note?: string } | { kind: 'failed'; reason: string } | { kind: 'stopped' };
@@ -99,7 +100,10 @@ export class AgentRunner {
             : e instanceof GitError
               ? `Repository error: ${e.message}`
               : 'Unexpected error while running the agent';
-      if (!(e instanceof ProviderError) && !(e instanceof HttpError) && !(e instanceof GitError)) console.error(e);
+      if (!(e instanceof ProviderError) && !(e instanceof HttpError) && !(e instanceof GitError)) {
+        serverErrors.inc({ source: 'agent_run' });
+        console.error(e);
+      }
       outcome = { kind: 'failed', reason };
     }
     await this.finish(task, agent, outcome);
@@ -110,6 +114,7 @@ export class AgentRunner {
     const now = new Date();
     let outcome = result;
     let codeChangeId: string | null = null;
+    agentTasks.inc({ outcome: result.kind });
     if (outcome.kind === 'completed' && task.repositoryId && agent) {
       try {
         codeChangeId = (await this.code.finalizeTask(task, agent, outcome.summary))?.id ?? null;

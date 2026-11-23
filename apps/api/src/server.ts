@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { createProvider, withDevEchoProvider } from '@october/providers';
 import { buildApp } from './app';
+import { serverErrors } from './lib/metrics';
 import { loadEnv } from './env';
 import { MemoryMailer, SmtpMailer } from './lib/mailer';
 import { RealtimeHub } from './realtime';
@@ -13,8 +14,8 @@ const mailer = env.SMTP_URL ? new SmtpMailer(env.SMTP_URL, env.MAIL_FROM) : new 
 const hub = new RealtimeHub();
 
 // Redis gives durable jobs and cross-process realtime; without it, fall back to in-process (dev only).
-const events: EventBus = env.REDIS_URL ? new RedisEventBus(env.REDIS_URL, hub) : new LocalEventBus(hub);
-const queue: TaskQueue = env.REDIS_URL ? new BullTaskQueue(env.REDIS_URL) : new MemoryTaskQueue();
+const events: EventBus = env.REDIS_URL ? new RedisEventBus(env.REDIS_URL, hub, undefined, env.REDIS_PREFIX) : new LocalEventBus(hub);
+const queue: TaskQueue = env.REDIS_URL ? new BullTaskQueue(env.REDIS_URL, undefined, env.REDIS_PREFIX) : new MemoryTaskQueue();
 if (!env.REDIS_URL && env.NODE_ENV === 'production') throw new Error('REDIS_URL is required in production');
 
 const app = await buildApp({
@@ -39,6 +40,12 @@ if (env.WORKER_MODE === 'inline') {
   app.engine.startWorker();
   app.log.info('agent worker running inline');
 }
+
+// Never let a stray rejection crash silently: log it and count it.
+process.on('unhandledRejection', (reason) => {
+  serverErrors.inc({ source: 'unhandled_rejection' });
+  app.log.error({ err: reason }, 'unhandled promise rejection');
+});
 
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, 'shutting down');

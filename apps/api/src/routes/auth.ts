@@ -14,7 +14,7 @@ import {
 import { burnPasswordCheck, hashPassword, newToken, sha256, verifyPassword } from '../lib/crypto';
 import { HttpError, badRequest, conflict, parse, unauthorized } from '../lib/errors';
 import { audit } from '../lib/audit';
-import { endSession, oauthProviders, requireUser, sessionDto, startSession, toUserDto } from '../auth/session';
+import { endSession, oauthProviders, requireUser, sessionCookieName, sessionDto, startSession, toUserDto } from '../auth/session';
 
 const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 const RESET_TTL_MS = 60 * 60 * 1000;
@@ -211,7 +211,7 @@ export async function authRoutes(app: FastifyInstance, opts: { authRateLimitMax:
       prisma.user.delete({ where: { id: user.id } }),
     ]);
     app.log.info({ userId: user.id }, 'account deleted');
-    reply.clearCookie('od_session', { path: '/' });
+    reply.clearCookie(sessionCookieName(app.deps.env), { path: '/', secure: app.deps.env.NODE_ENV === 'production' });
     return reply.status(204).send();
   });
 }

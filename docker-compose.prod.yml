@@ -1,0 +1,107 @@
+# Production-style single-host deployment. See docs/DEPLOYMENT.md before using.
+#   cp deploy/.env.prod.example deploy/.env.prod   # fill in secrets
+#   docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod up -d --build
+name: october
+
+x-api-env: &api-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://october:${POSTGRES_PASSWORD}@postgres:5432/october?schema=public
+  REDIS_URL: redis://redis:6379
+  WEB_ORIGIN: https://${DOMAIN}
+  API_PUBLIC_URL: https://${DOMAIN}/api
+  CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY}
+  CREDENTIAL_KEY_VERSION: ${CREDENTIAL_KEY_VERSION:-1}
+  CREDENTIAL_PREVIOUS_KEYS: ${CREDENTIAL_PREVIOUS_KEYS:-}
+  SMTP_URL: ${SMTP_URL}
+  MAIL_FROM: ${MAIL_FROM}
+  GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
+  GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+  GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+  GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+  GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+  GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+  GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+  METRICS_TOKEN: ${METRICS_TOKEN:-}
+  # Must be the same absolute path on the host and in the containers (the worker
+  # passes it to the host Docker daemon as a bind-mount source).
+  DATA_DIR: /var/lib/october
+  # Requests reach the API through Caddy and the web server on this private network.
+  TRUST_PROXY: 172.16.0.0/12,10.0.0.0/8,192.168.0.0/16
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: october
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: october
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U october"], interval: 5s, retries: 20 }
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 20 }
+    restart: unless-stopped
+
+  migrate:
+    build: { context: ., dockerfile: apps/api/Dockerfile, target: migrate }
+    environment: { DATABASE_URL: "postgresql://october:${POSTGRES_PASSWORD}@postgres:5432/october?schema=public" }
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: "no"
+
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile, target: runtime }
+    environment:
+      <<: *api-env
+      WORKER_MODE: external
+    volumes: ["/var/lib/october:/var/lib/october"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck: { test: ["CMD", "curl", "-fsS", "http://localhost:4000/ready"], interval: 15s, retries: 5 }
+    restart: unless-stopped
+
+  worker:
+    build: { context: ., dockerfile: apps/api/Dockerfile, target: runtime }
+    command: ["node", "dist/worker.js"]
+    environment:
+      <<: *api-env
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+    volumes:
+      - "/var/lib/october:/var/lib/october"
+      # SECURITY: access to the Docker daemon is root-equivalent on this host. Run the worker
+      # on a dedicated sandbox host, or use rootless Docker / gVisor. See docs/SECURITY.md.
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add: ["${DOCKER_GID:-999}"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        API_URL: http://api:4000
+        NEXT_PUBLIC_WS_URL: wss://${DOMAIN}/ws
+    depends_on: { api: { condition: service_healthy } }
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN}" }
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [web, api]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  caddydata:

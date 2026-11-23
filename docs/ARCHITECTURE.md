@@ -148,4 +148,4 @@ connection with heartbeats.
 | 2 | Provider adapters, encrypted credentials, streaming, usage | done |
 | 3 | Agent registry, protocol router, orchestrator, shared context, WS activity | done |
 | 4 | GitHub App, repo explorer, Monaco, sandboxes, diffs, PRs | done |
-| 5 | Hardening, monitoring, E2E, deployment | planned |
+| 5 | Hardening, monitoring, E2E, deployment | done |

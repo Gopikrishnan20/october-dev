@@ -40,8 +40,11 @@ export class BullTaskQueue implements TaskQueue {
   private readonly queue: Queue;
   private worker: Worker | null = null;
 
-  constructor(private readonly redisUrl: string, private readonly log?: FastifyBaseLogger) {
-    this.queue = new Queue(QUEUE_NAME, { connection: connection(redisUrl) });
+  private readonly name: string;
+
+  constructor(private readonly redisUrl: string, private readonly log?: FastifyBaseLogger, prefix = 'october') {
+    this.name = prefix === 'october' ? QUEUE_NAME : `${prefix}-agent-tasks`;
+    this.queue = new Queue(this.name, { connection: connection(redisUrl) });
   }
 
   async enqueue(taskId: string, key: string) {
@@ -60,7 +63,7 @@ export class BullTaskQueue implements TaskQueue {
   startWorker(handlers: JobHandlers, concurrency = 4) {
     if (this.worker) return;
     this.worker = new Worker(
-      QUEUE_NAME,
+      this.name,
       async (job) => (job.name === 'exec' ? handlers.exec(String(job.data.jobId)) : handlers.task(String(job.data.taskId))),
       {
       connection: connection(this.redisUrl),

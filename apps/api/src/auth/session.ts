@@ -5,7 +5,10 @@ import { newToken, safeEqual, sha256 } from '../lib/crypto';
 import { forbidden, unauthorized } from '../lib/errors';
 import type { AuthContext } from '../types';
 
-export const SESSION_COOKIE = 'od_session';
+/** `__Host-` binds the cookie to this exact origin over HTTPS (no Domain, Path=/, Secure). */
+export function sessionCookieName(env: { NODE_ENV: string }): string {
+  return env.NODE_ENV === 'production' ? '__Host-od_session' : 'od_session';
+}
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -45,7 +48,7 @@ export async function startSession(app: FastifyInstance, req: FastifyRequest, re
       userAgent: req.headers['user-agent']?.slice(0, 300) ?? null,
     },
   });
-  reply.setCookie(SESSION_COOKIE, token, {
+  reply.setCookie(sessionCookieName(app.deps.env), token, {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
@@ -59,7 +62,7 @@ export async function startSession(app: FastifyInstance, req: FastifyRequest, re
 
 export async function endSession(app: FastifyInstance, req: FastifyRequest, reply: FastifyReply) {
   if (req.auth) await app.deps.prisma.session.deleteMany({ where: { id: req.auth.session.id } });
-  reply.clearCookie(SESSION_COOKIE, { path: '/' });
+  reply.clearCookie(sessionCookieName(app.deps.env), { path: '/', secure: app.deps.env.NODE_ENV === 'production' });
   req.auth = null;
 }
 
@@ -73,7 +76,7 @@ export function registerSessionHooks(app: FastifyInstance) {
   app.decorateRequest('auth', null);
 
   app.addHook('onRequest', async (req) => {
-    const token = req.cookies[SESSION_COOKIE];
+    const token = req.cookies[sessionCookieName(app.deps.env)];
     if (!token) return;
     const session = await app.deps.prisma.session.findUnique({
       where: { tokenHash: sha256(token) },
