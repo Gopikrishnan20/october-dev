@@ -48,6 +48,7 @@ export async function addFakeKeyUI(page: Page, label: string) {
 export async function addAgentUI(page: Page, projectId: string, name: string) {
   await page.goto(`/projects/${projectId}/agents`);
   await page.getByRole('button', { name: 'Add your agent' }).first().click();
+  await page.getByRole('radio', { name: 'API key' }).click();
   await page.getByLabel('Name').fill(name);
   // Model list comes from the provider; the dev echo model loads asynchronously.
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('dev-echo');

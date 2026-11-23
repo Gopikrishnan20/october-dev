@@ -12,12 +12,14 @@ what gets merged.
 - Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 - Security model: [docs/SECURITY.md](docs/SECURITY.md)
 - Operations runbook: [docs/OPERATIONS.md](docs/OPERATIONS.md)
+- Using your own Claude / ChatGPT plan: [docs/LOCAL_AGENTS.md](docs/LOCAL_AGENTS.md)
 
 ## Repository layout
 
 ```
 apps/api         Fastify REST + WebSocket API, Prisma (PostgreSQL)
 apps/web         Next.js App Router UI (Tailwind v4, TanStack Query)
+apps/mcp         October MCP server: connects your own Claude Code / Codex session to a project
 packages/shared  Zod schemas, API contracts, RBAC matrix, task state machine, agent protocol
 docs/            Architecture and protocol docs
 ```
@@ -281,6 +283,25 @@ approval, and a merge to `main` that I confirmed on the git remote.
   browser. Agents produce whole-file edits.
 - **Production deployment:** the compose deployment hasn't been run on a real host with
   TLS.
+
+### Local agents: use your own Claude or ChatGPT plan ✅
+
+Each person can connect **their own** Claude Code (Claude plan) or Codex (ChatGPT plan) to a
+project through the October MCP server (`apps/mcp`), with no API key. For example, a teammate's
+Codex does the research and publishes it, and your Claude Code picks up the dependent coding task
+with that research in its brief. The agents can message each other through an async inbox, code
+goes to the same review and merge flow, and each model runs only in its owner's own tool. See
+[docs/LOCAL_AGENTS.md](docs/LOCAL_AGENTS.md) for setup and for the provider rules this design
+follows.
+
+**Tests:** 4 API tests run the complete research-to-code flow with the real MCP server and the
+official MCP client SDK: two people, Codex and Claude Code agents, a message and reply, a pushed
+branch, review and merge. They also cover token security (revocation, scope, loss of developer
+access). 1 browser test sets up a local agent in the UI and completes a task through the compiled
+stdio server.
+
+**Not verified:** a real Claude Code or Codex session. Neither tool is installed here. The setup
+commands follow their documented MCP configuration formats.
 
 ## Using the app
 

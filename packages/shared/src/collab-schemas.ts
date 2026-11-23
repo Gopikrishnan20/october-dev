@@ -27,9 +27,44 @@ export const UpdateAgentInput = z.object({
   disabled: z.boolean().optional(),
 });
 
+/** Tools a person can run on their own machine (with their own subscription) as a local agent. */
+export const LOCAL_TOOLS = ['claude-code', 'codex'] as const;
+export type LocalTool = (typeof LOCAL_TOOLS)[number];
+export const LOCAL_TOOL_NAMES: Record<LocalTool, string> = { 'claude-code': 'Claude Code', codex: 'Codex CLI' };
+
+export const CreateLocalAgentInput = z.object({
+  name: AgentNameSchema,
+  tool: z.enum(LOCAL_TOOLS),
+  /** Free-text label for whatever model the owner's plan runs, e.g. "Opus". Display only. */
+  modelLabel: z.string().trim().min(1).max(80),
+  systemPrompt: z.string().max(8000).default(''),
+});
+export type CreateLocalAgentInput = z.infer<typeof CreateLocalAgentInput>;
+
+export interface AgentTokenDto {
+  id: string;
+  prefix: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+/** Returned once when a token is created; the raw token is never shown again. */
+export interface CreatedAgentTokenDto {
+  token: string;
+  tokenInfo: AgentTokenDto;
+  /** How to launch the October MCP server on the owner's machine. */
+  mcp: { command: string; args: string[]; url: string };
+}
+
 export interface AgentDto {
   id: string;
   name: string;
+  /** "api": October Dev calls the model with the owner's key. "local": the owner's own tool connects via MCP. */
+  runtime: 'api' | 'local';
+  localTool: LocalTool | null;
+  /** Local agents: the owner's tool contacted October Dev in the last 2 minutes. */
+  online: boolean;
   provider: z.infer<typeof ProviderIdSchema>;
   model: string;
   status: 'IDLE' | 'BUSY' | 'OFFLINE' | 'DISABLED';

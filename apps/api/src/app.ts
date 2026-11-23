@@ -17,6 +17,7 @@ import { credentialRoutes } from './routes/credentials';
 import { aiRoutes } from './routes/ai';
 import { collabRoutes } from './routes/collab';
 import { codeRoutes } from './routes/code';
+import { agentApiRoutes } from './routes/agent-api';
 import { CollabEngine } from './agents/engine';
 import type { Deps } from './types';
 import { httpDuration, registry, serverErrors } from './lib/metrics';
@@ -140,6 +141,7 @@ export async function buildApp(opts: BuildOptions): Promise<FastifyInstance> {
   await app.register(aiRoutes);
   await app.register(collabRoutes);
   await app.register(codeRoutes);
+  await app.register(agentApiRoutes);
 
   return app;
 }

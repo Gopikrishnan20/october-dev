@@ -4,11 +4,12 @@ import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, Plus, X } from 'lucide-react';
-import { can, PROVIDER_NAMES, type AgentDto, type CredentialDto, type ModelInfoDto } from '@october/shared';
+import { can, LOCAL_TOOL_NAMES, PROVIDER_NAMES, type AgentDto, type CredentialDto, type ModelInfoDto } from '@october/shared';
 import { api, ApiError } from '@/lib/api';
 import { Alert, Button, Card, CardHeader, EmptyState, Input, Select, Skeleton, Textarea } from '@/components/ui';
 import { buttonVariants } from '@/components/button-variants';
 import { AgentStatusDot } from '@/components/collab';
+import { AgentConnection, LocalAgentForm, RuntimeBadge } from '@/components/local-agent';
 import { useProject } from '../project-context';
 
 function RegisterAgent({ projectId, onDone }: { projectId: string; onDone: () => void }) {
@@ -114,6 +115,34 @@ function RegisterAgent({ projectId, onDone }: { projectId: string; onDone: () =>
   );
 }
 
+function AddAgent({ projectId, onDone }: { projectId: string; onDone: () => void }) {
+  const [mode, setMode] = useState<'local' | 'api'>('local');
+  return (
+    <Card className="animate-fade-in">
+      <div className="flex flex-wrap gap-2 border-b border-border px-5 py-3" role="radiogroup" aria-label="How your agent runs">
+        {(
+          [
+            ['local', 'My own Claude Code / Codex (use my subscription)'],
+            ['api', 'API key'],
+          ] as const
+        ).map(([m, label]) => (
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={mode === m}
+            onClick={() => setMode(m)}
+            className={`rounded-md border px-3 py-1.5 text-sm ${mode === m ? 'border-accent bg-accent/10 text-fg' : 'border-border text-muted hover:text-fg'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === 'local' ? <LocalAgentForm projectId={projectId} onDone={onDone} /> : <RegisterAgent projectId={projectId} onDone={onDone} />}
+    </Card>
+  );
+}
+
 export default function AgentsPage() {
   const { project } = useProject();
   const qc = useQueryClient();
@@ -142,7 +171,7 @@ export default function AgentsPage() {
           </Button>
         )}
       </div>
-      {adding && <RegisterAgent projectId={project.id} onDone={() => setAdding(false)} />}
+      {adding && <AddAgent projectId={project.id} onDone={() => setAdding(false)} />}
       {(toggle.error || remove.error) && <Alert>{(toggle.error ?? remove.error)!.message}</Alert>}
 
       {agents.isPending ? (
@@ -159,18 +188,27 @@ export default function AgentsPage() {
             <Card key={a.id}>
               <CardHeader
                 title={a.name}
-                description={`${PROVIDER_NAMES[a.provider]} · ${a.model}`}
+                description={`${a.runtime === 'local' ? LOCAL_TOOL_NAMES[a.localTool ?? 'claude-code'] : PROVIDER_NAMES[a.provider]} · ${a.model}`}
                 action={
-                  <span className="flex items-center gap-2 text-xs text-muted">
-                    <AgentStatusDot status={a.status} /> {a.status.toLowerCase()}
+                  <span className="flex flex-col items-end gap-1.5 text-xs text-muted">
+                    <RuntimeBadge agent={a} />
+                    <span className="flex items-center gap-2">
+                      <AgentStatusDot status={a.status} /> {a.status.toLowerCase()}
+                    </span>
                   </span>
                 }
               />
               <div className="space-y-3 p-5 text-sm">
                 <p className="text-muted">
                   Owned by <span className="text-fg">{a.isMine ? 'you' : a.owner.name}</span>
-                  {a.isMine && a.credentialLabel && <> · runs on your key “{a.credentialLabel}”</>}
-                  {!a.isMine && <> · runs on {a.owner.name}&apos;s key</>}
+                  {a.runtime === 'local' ? (
+                    <> · runs in {a.isMine ? 'your' : `${a.owner.name}'s`} own {LOCAL_TOOL_NAMES[a.localTool ?? 'claude-code']}, under their own plan</>
+                  ) : (
+                    <>
+                      {a.isMine && a.credentialLabel && <> · runs on your key “{a.credentialLabel}”</>}
+                      {!a.isMine && <> · runs on {a.owner.name}&apos;s key</>}
+                    </>
+                  )}
                 </p>
                 {a.activeTaskId && (
                   <Link href={`/projects/${project.id}/tasks/${a.activeTaskId}`} className="inline-block text-accent hover:underline">
@@ -178,7 +216,12 @@ export default function AgentsPage() {
                   </Link>
                 )}
                 {a.systemPrompt && <p className="line-clamp-3 whitespace-pre-wrap rounded bg-bg p-2 text-xs text-muted">{a.systemPrompt}</p>}
-                <p className="text-xs text-subtle">Up to {a.maxSteps} model calls per task</p>
+                {a.runtime === 'api' ? (
+                  <p className="text-xs text-subtle">Up to {a.maxSteps} model calls per task</p>
+                ) : (
+                  <p className="text-xs text-subtle">Picks up assigned tasks when its owner asks their tool for the next October task.</p>
+                )}
+                {a.runtime === 'local' && a.isMine && <AgentConnection projectId={project.id} agent={a} />}
                 {(a.isMine || isAdmin) && (
                   <div className="flex gap-2 pt-1">
                     <Button size="sm" variant="secondary" loading={toggle.isPending && toggle.variables?.id === a.id} onClick={() => toggle.mutate(a)}>

@@ -221,6 +221,36 @@ export class CodeService {
     return updated;
   }
 
+  /**
+   * Local agents push their own branch (with their owner's git credentials). This fetches it,
+   * checks it is the task's branch, and opens it for review exactly like an API agent's change.
+   */
+  async registerPushedBranch(task: Task, agent: Agent, branch: string, summary: string): Promise<CodeChange | null> {
+    const { prisma } = this.deps;
+    const repo = await prisma.repository.findUniqueOrThrow({ where: { id: task.repositoryId! } });
+    const expected = branchFor(task);
+    if (branch !== expected) throw badRequest(`Push your work to the task branch "${expected}" (got "${branch}")`);
+    if (repo.protectedBranches.includes(branch)) throw forbidden('That branch is protected');
+    await this.sync(repo);
+    const ref = `refs/remotes/origin/${branch}`;
+    const exists = await git(['rev-parse', '--verify', '--quiet', ref], { cwd: this.ws.mirrorPath(repo.id), okCodes: [1] });
+    if (exists.code !== 0) throw badRequest(`Branch "${branch}" was not found on the remote. Push it first: git push -u origin ${branch}`);
+    const target = `refs/remotes/origin/${repo.defaultBranch}`;
+    const head = await this.ws.revParse(repo, ref);
+    const base = (await git(['merge-base', target, head], { cwd: this.ws.mirrorPath(repo.id) })).stdout.trim();
+    if (base === head) return null;
+    const { diff, files } = await this.ws.diff(repo, target, head);
+    const { conflicts } = await this.ws.mergeTree(repo, target, head);
+    const data = { status: 'IN_REVIEW' as const, branch, baseSha: base, headSha: head, diff, filesChanged: files, conflictPaths: conflicts, summary: summary.slice(0, 8000), title: task.title, agentId: agent.id };
+    const existing = await prisma.codeChange.findFirst({ where: { taskId: task.id, status: { notIn: ['MERGED', 'ROLLED_BACK'] } } });
+    const cc = existing
+      ? await prisma.codeChange.update({ where: { id: existing.id }, data })
+      : await prisma.codeChange.create({ data: { ...data, projectId: task.projectId, repositoryId: repo.id, taskId: task.id } });
+    await logTaskEvent(this.deps, task, 'note', `Received ${files.length} changed file(s) on ${branch}; waiting for code review${conflicts.length ? ` (conflicts: ${conflicts.join(', ')})` : ''}`, { codeChangeId: cc.id }, agent.id);
+    notify(this.deps, task.projectId, ['code']);
+    return cc;
+  }
+
   // ------------------------------------------------------------------ sandboxed execution
 
   async createJob(repo: Repository, link: { taskId: string | null; agentId: string | null; codeChangeId: string | null; triggeredBy: string }) {

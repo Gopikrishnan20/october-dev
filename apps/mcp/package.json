@@ -1,0 +1,23 @@
+{
+  "name": "@october/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "October Dev MCP server: connects your own Claude Code or Codex session to an October Dev project.",
+  "bin": { "october-mcp": "dist/index.js" },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "tsup": "^8.5.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

@@ -55,7 +55,9 @@ export class Orchestrator {
     if (!task) throw new HttpError(404, 'NOT_FOUND', 'Task not found');
     if (!task.assigneeAgent) throw badRequest('Assign an agent before running this task');
     if (task.assigneeAgent.status === 'DISABLED') throw conflict(`${task.assigneeAgent.name} is disabled by its owner`);
-    if (!task.assigneeAgent.credentialId) throw conflict(`${task.assigneeAgent.name} has no API key; its owner must reconnect one`);
+    if (task.assigneeAgent.runtime !== 'local' && !task.assigneeAgent.credentialId) {
+      throw conflict(`${task.assigneeAgent.name} has no API key; its owner must reconnect one`);
+    }
 
     if (task.state === 'FAILED') {
       if (!(await this.transition(task, ['FAILED'], 'PENDING', { failureReason: null }, 'retry requested'))) throw conflict('Task state changed; refresh and try again');

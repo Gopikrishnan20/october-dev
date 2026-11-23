@@ -74,7 +74,7 @@ function NewTask({ projectId, agents, tasks, onDone }: { projectId: string; agen
               .filter((a) => a.status !== 'DISABLED')
               .map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} ({a.model}, {a.isMine ? 'your key' : `${a.owner.name}'s key`})
+                  {a.name} ({a.model}, {a.runtime === 'local' ? `${a.isMine ? 'your' : `${a.owner.name}'s`} own ${a.localTool === 'codex' ? 'Codex' : 'Claude Code'}` : a.isMine ? 'your key' : `${a.owner.name}'s key`})
                 </option>
               ))}
           </Select>

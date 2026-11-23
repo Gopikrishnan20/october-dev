@@ -36,6 +36,15 @@ export class AgentRunner {
   /** Queue handler. Idempotent: only the worker that claims the task runs it. */
   async run(taskId: string): Promise<void> {
     const { prisma } = this.deps;
+    // Local agents run in their owner's own tool; the owner picks the task up via MCP.
+    const pre = await prisma.task.findUnique({ where: { id: taskId }, include: { assigneeAgent: { select: { id: true, name: true, runtime: true, localTool: true } } } });
+    if (pre?.assigneeAgent?.runtime === 'local') {
+      if (pre.state === 'ASSIGNED') {
+        const tool = pre.assigneeAgent.localTool === 'codex' ? 'Codex' : 'Claude Code';
+        await logTaskEvent(this.deps, pre, 'note', `Waiting for ${pre.assigneeAgent.name}'s owner to pick this up in ${tool}`, {}, pre.assigneeAgent.id);
+      }
+      return;
+    }
     const stale = new Date(Date.now() - STALE_HEARTBEAT_MS);
     const claimed = await prisma.task.updateMany({
       where: { id: taskId, OR: [{ state: 'ASSIGNED' }, { state: 'RUNNING', heartbeatAt: { lt: stale } }] },
@@ -249,7 +258,8 @@ export class AgentRunner {
 
   // ---------------------------------------------------------------- tools
 
-  private async executeTool(task: Task, project: Project, agent: AgentWithCred, req: ToolRequest): Promise<ToolOutcome> {
+  /** Also used by local agents (via the MCP bridge) so both kinds get identical, validated tools. */
+  async executeTool(task: Task, project: Project, agent: AgentWithCred, req: ToolRequest): Promise<ToolOutcome> {
     const schema = ToolInputs[req.name as keyof typeof ToolInputs];
     if (!schema || req.name === 'propose_plan') {
       return { output: `Unknown tool "${req.name}"`, trusted: true };
@@ -307,7 +317,7 @@ export class AgentRunner {
     }
   }
 
-  private async readContext(projectId: string, key?: string): Promise<ToolOutcome> {
+  async readContext(projectId: string, key?: string): Promise<ToolOutcome> {
     const { prisma } = this.deps;
     if (!key) {
       const all = await prisma.projectContext.findMany({ where: { projectId }, orderBy: [{ kind: 'asc' }, { key: 'asc' }] });
@@ -364,7 +374,7 @@ export class AgentRunner {
     return { output: `Published [${entry.kind}] ${entry.key} v${entry.version}. A human will review it.`, trusted: true };
   }
 
-  private async listAgents(projectId: string, selfId: string): Promise<ToolOutcome> {
+  async listAgents(projectId: string, selfId: string): Promise<ToolOutcome> {
     const agents = await this.deps.prisma.agent.findMany({
       where: { projectId, id: { not: selfId } },
       include: { owner: { select: { name: true } }, tasksAssigned: { where: { state: 'RUNNING' }, select: { title: true } } },
@@ -392,6 +402,24 @@ export class AgentRunner {
     });
     if (!receiver) return { output: `No agent named "${input.agent}". Call list_agents to see who is available.`, trusted: true };
     if (receiver.id === sender.id) return { output: 'You cannot message yourself.', trusted: true };
+
+    if (receiver.runtime === 'local') {
+      // Local agents answer from their owner's own session, so delivery is asynchronous.
+      const entryRef = input.contextKey ? await prisma.projectContext.findFirst({ where: { projectId: project.id, key: input.contextKey } }) : null;
+      const payload =
+        input.type === 'CONTEXT_REQUEST'
+          ? { question: input.message }
+          : input.type === 'HELP_REQUEST'
+            ? { problem: input.message, attempted: [] }
+            : { subject: entryRef ? { kind: 'context_entry' as const, id: entryRef.id } : { kind: 'task_result' as const, id: task.id }, focus: input.message };
+      const sent = await this.router.send({ projectId: project.id, taskId: task.id, senderAgentId: sender.id, receiverAgentId: receiver.id, type: input.type, payload });
+      if (!sent.ok) return { output: `Message not delivered: ${sent.reason.toLowerCase()}.`, trusted: true };
+      const tool = receiver.localTool === 'codex' ? 'Codex' : 'Claude Code';
+      return {
+        output: `Delivered to ${receiver.name}, which runs in its owner's own ${tool}. It will reply when its owner next checks messages; the reply goes to your inbox (check_messages). Continue with what you have.`,
+        trusted: true,
+      };
+    }
 
     const entry = input.contextKey ? await prisma.projectContext.findFirst({ where: { projectId: project.id, key: input.contextKey } }) : null;
     const payload =

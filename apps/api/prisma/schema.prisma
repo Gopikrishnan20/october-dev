@@ -121,6 +121,7 @@ model User {
   usage               UsageRecord[]
   auditLogs           AuditLog[]
   notifications       Notification[]
+  agentTokens         AgentAccessToken[]
 }
 
 model Account {
@@ -379,6 +380,14 @@ model Agent {
   systemPrompt    String      @default("")
   /// Max model calls per task run (loop guard).
   maxSteps        Int         @default(12)
+  /// "api": October Dev calls the model with the owner's API key.
+  /// "local": the owner runs their own tool (Claude Code, Codex) connected through the
+  /// October MCP server; October Dev never calls the model or sees the owner's login.
+  runtime         String      @default("api")
+  /// For local agents: "claude-code" | "codex" | "other".
+  localTool       String?
+  /// Last time the owner's tool talked to October Dev (local agents).
+  lastSeenAt      DateTime?
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
@@ -387,6 +396,7 @@ model Agent {
   credential       AgentCredential? @relation(fields: [credentialId], references: [id], onDelete: SetNull)
   sessions         AgentSession[]
   taskEvents       TaskEvent[]
+  accessTokens     AgentAccessToken[]
   contextWrites    ProjectContext[] @relation("ContextAgent")
   tasksAssigned    Task[]           @relation("TaskAssigneeAgent")
   sentMessages     AgentMessage[]   @relation("Sender")
@@ -726,4 +736,23 @@ model Notification {
   project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt])
+}
+
+/// Personal token that lets the owner's own tool (via the October MCP server) act as one
+/// local agent in one project. Only its SHA-256 is stored; revocable at any time.
+model AgentAccessToken {
+  id         String    @id @default(cuid())
+  agentId    String
+  userId     String
+  tokenHash  String    @unique
+  /// First characters, shown so people can tell tokens apart.
+  prefix     String
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([agentId])
 }

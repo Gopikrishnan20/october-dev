@@ -47,6 +47,8 @@ const EnvSchema = z.object({
   CREDENTIAL_PREVIOUS_KEYS: z.string().optional(),
   /** Namespace for the job queue and event channel, so environments can share one Redis safely. */
   REDIS_PREFIX: z.string().regex(/^[a-z0-9-]+$/).default('october'),
+  /** Path shown to users for launching the October MCP server (built apps/mcp). */
+  MCP_SERVER_PATH: z.string().default(resolve(process.cwd(), '../mcp/dist/index.js').split('\\').join('/')),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

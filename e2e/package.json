@@ -9,6 +9,7 @@
     "clean-dbs": "node clean-dbs.mjs"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@playwright/test": "^1.56.0",
     "@prisma/client": "^6.19.0",
     "@types/node": "^22.18.0",

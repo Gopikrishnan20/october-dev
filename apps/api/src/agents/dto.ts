@@ -6,9 +6,13 @@ export function toAgentDto(
   viewerId: string,
 ): AgentDto {
   const mine = a.ownerId === viewerId;
+  const local = a.runtime === 'local';
   return {
     id: a.id,
     name: a.name,
+    runtime: local ? 'local' : 'api',
+    localTool: local ? (a.localTool === 'codex' ? 'codex' : 'claude-code') : null,
+    online: local ? !!a.lastSeenAt && Date.now() - a.lastSeenAt.getTime() < 2 * 60_000 : a.status !== 'DISABLED',
     provider: a.provider,
     model: a.model,
     status: a.status,

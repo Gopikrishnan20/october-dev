@@ -33,6 +33,7 @@ export class Planner {
     const { prisma, env } = this.deps;
     const planner = await prisma.agent.findFirst({ where: { id: plannerAgentId, projectId }, include: { credential: true } });
     if (!planner) throw new HttpError(404, 'NOT_FOUND', 'Agent not found');
+    if (planner.runtime === 'local') throw conflict(`${planner.name} runs in its owner's own tool, so October Dev can't call it to plan. Pick an API agent, or ask its owner to break the goal into tasks.`);
     if (!planner.credential) throw conflict(`${planner.name} has no API key`);
     if (planner.status === 'DISABLED') throw conflict(`${planner.name} is disabled`);
     await assertWithinBudget(prisma, projectId, planner.ownerId);
