@@ -1,0 +1,47 @@
+@import 'tailwindcss';
+
+/* October Dev visual identity: dark-first, warm amber accent, cool neutral surfaces. */
+@theme {
+  --color-bg: oklch(0.16 0.008 260);
+  --color-surface: oklch(0.2 0.009 260);
+  --color-surface-2: oklch(0.24 0.01 260);
+  --color-border: oklch(0.3 0.01 260);
+  --color-fg: oklch(0.96 0.005 260);
+  --color-muted: oklch(0.7 0.012 260);
+  --color-subtle: oklch(0.55 0.012 260);
+  --color-accent: oklch(0.76 0.16 60);
+  --color-accent-fg: oklch(0.2 0.03 60);
+  --color-danger: oklch(0.65 0.2 25);
+  --color-success: oklch(0.72 0.16 150);
+  --color-info: oklch(0.72 0.12 240);
+  /* Chart mark color: validated (lightness band + 3:1 contrast) against the dark surface. */
+  --color-chart: #cf7f28;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, monospace;
+
+  --animate-fade-in: fade-in 180ms ease-out;
+  @keyframes fade-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
