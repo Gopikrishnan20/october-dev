@@ -13,7 +13,8 @@ Claude Code (Claude plan) picks up the dependent coding task with that research 
 1. Build the MCP server once: `pnpm --filter @october/mcp build` (creates `apps/mcp/dist/index.js`).
 2. In the project's **Agents** tab: **Add your agent → My own Claude Code / Codex**. Pick your tool,
    give it a name and a model label. You get a token **once** plus a ready-to-paste setup:
-   - Claude Code: `claude mcp add-json october '{"type":"stdio","command":"node","args":[…],"env":{"OCTOBER_URL":…,"OCTOBER_TOKEN":…}}'`
+   - Claude Code: `claude mcp add --transport stdio --env OCTOBER_URL=… --env OCTOBER_TOKEN=oda_… october -- node <path>/apps/mcp/dist/index.js`
+     (run it in the folder where you'll work; it works the same in PowerShell, cmd, bash and zsh)
    - Codex: a `[mcp_servers.october]` block for `~/.codex/config.toml`.
 3. Open your tool, signed in with your own plan.
 

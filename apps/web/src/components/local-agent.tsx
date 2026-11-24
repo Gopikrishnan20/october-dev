@@ -32,8 +32,16 @@ function CopyBlock({ label, value }: { label: string; value: string }) {
 export function SetupInstructions({ tool, created }: { tool: LocalTool; created: CreatedAgentTokenDto }) {
   const { command, args, url } = created.mcp;
   const env = { OCTOBER_URL: url, OCTOBER_TOKEN: created.token };
-  const claudeJson = JSON.stringify({ type: 'stdio', command, args, env });
-  const claude = `claude mcp add-json october '${claudeJson}'`;
+  // Plain flags, no embedded JSON: works in PowerShell 5.1 (which strips inner quotes), cmd, bash and zsh.
+  const quote = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : JSON.stringify(s));
+  const claude = [
+    'claude mcp add --transport stdio',
+    `--env OCTOBER_URL=${quote(url)}`,
+    `--env OCTOBER_TOKEN=${created.token}`,
+    'october --',
+    quote(command),
+    ...args.map(quote),
+  ].join(' ');
   const codex = [
     '# ~/.codex/config.toml',
     '[mcp_servers.october]',
@@ -46,7 +54,7 @@ export function SetupInstructions({ tool, created }: { tool: LocalTool; created:
       <Alert kind="info">Copy this now. The token is shown only once; anyone with it can act as this agent. You can revoke it any time.</Alert>
       {tool === 'claude-code' ? (
         <>
-          <CopyBlock label="1. Add October Dev to Claude Code (run in your terminal)" value={claude} />
+          <CopyBlock label="1. Add October Dev to Claude Code (run in your terminal, in the folder where you'll work)" value={claude} />
           <p className="text-sm text-muted">
             2. Open Claude Code, signed in with your own Claude plan, and run the <code className="font-mono text-fg">/mcp__october__next_task</code> prompt, or just say
             “get my next October task”.

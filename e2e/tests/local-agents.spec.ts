@@ -18,10 +18,13 @@ test('a local agent set up in the UI completes a task through the real stdio MCP
   await page.getByLabel('Model (label)').fill('Opus');
   await page.getByRole('button', { name: 'Create and get setup' }).click();
 
-  // Setup is shown once: a `claude mcp add-json` command carrying the token.
-  const setup = await page.locator('pre').filter({ hasText: 'claude mcp add-json october' }).textContent();
-  const json = JSON.parse(setup!.slice(setup!.indexOf("'") + 1, setup!.lastIndexOf("'"))) as { env: { OCTOBER_URL: string; OCTOBER_TOKEN: string } };
+  // Setup is shown once: a `claude mcp add` command carrying the token (no embedded JSON, so it survives any shell).
+  const setup = (await page.locator('pre').filter({ hasText: 'claude mcp add --transport stdio' }).textContent())!;
+  const m = setup.match(/--env OCTOBER_URL=(\S+) --env OCTOBER_TOKEN=(\S+) october -- node (\S+)$/)!;
+  const json = { env: { OCTOBER_URL: m[1]!, OCTOBER_TOKEN: m[2]! } };
   expect(json.env.OCTOBER_TOKEN).toMatch(/^oda_/);
+  expect(m[3]).toMatch(/apps\/mcp\/dist\/index\.js$/);
+  expect(setup).not.toContain("'");
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByText('Claude Code · not connected')).toBeVisible();
 
